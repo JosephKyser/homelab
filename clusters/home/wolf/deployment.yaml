@@ -17,6 +17,21 @@ spec:
       dnsPolicy: ClusterFirstWithHostNet
       nodeSelector:
         nvidia.com/gpu.present: "true"
+      initContainers:
+        - name: dev-links
+          image: busybox:1.38.0-musl
+          command:
+            - sh
+            - -c
+            - |
+              ln -sfn /proc/self/fd /dev/fd
+              ln -sfn /proc/self/fd/0 /dev/stdin
+              ln -sfn /proc/self/fd/1 /dev/stdout
+              ln -sfn /proc/self/fd/2 /dev/stderr
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - {name: dev, mountPath: /dev}
       containers:
         - name: wolf
           image: ghcr.io/games-on-whales/wolf:stable@sha256:1e90e85a0527ea399e239efc9a1331d7fd702045c8540ec8cf0c816fdf090aa8
