@@ -54,6 +54,7 @@ spec:
             - {name: sockets, mountPath: /tmp/sockets}
             - {name: nvidia-driver, mountPath: /usr/nvidia}
             - {name: dev, mountPath: /dev}
+            - {name: shm, mountPath: /dev/shm}
             - {name: run-udev, mountPath: /run/udev}
         - name: dind
           image: docker:29.10.1-dind
@@ -74,11 +75,14 @@ spec:
             - {name: sockets, mountPath: /tmp/sockets}
             - {name: nvidia-driver, mountPath: /usr/nvidia}
             - {name: dev, mountPath: /dev}
+            - {name: shm, mountPath: /dev/shm}
             - {name: run-udev, mountPath: /run/udev}
       volumes:
         - {name: dind-sock, emptyDir: {}}
         - {name: sockets, emptyDir: {}}
         - {name: dind-tmp, emptyDir: {}}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 4Gi}
         - name: state
           persistentVolumeClaim: {claimName: wolf-data}
         - name: docker-data
