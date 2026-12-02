@@ -80,7 +80,7 @@ spec:
         - {name: sockets, emptyDir: {}}
         - {name: dind-tmp, emptyDir: {}}
         - name: state
-          persistentVolumeClaim: {claimName: wolf-fast}
+          persistentVolumeClaim: {claimName: wolf-data}
         - name: docker-data
           hostPath: {path: /var/lib/wolf-docker, type: DirectoryOrCreate}
         - name: nvidia-driver
