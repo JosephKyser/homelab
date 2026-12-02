@@ -69,6 +69,7 @@ spec:
           volumeMounts:
             - {name: dind-sock, mountPath: /run/dind}
             - {name: docker-data, mountPath: /var/lib/docker}
+            - {name: dind-tmp, mountPath: /tmp}
             - {name: state, mountPath: /etc/wolf}
             - {name: sockets, mountPath: /tmp/sockets}
             - {name: nvidia-driver, mountPath: /usr/nvidia}
@@ -77,6 +78,7 @@ spec:
       volumes:
         - {name: dind-sock, emptyDir: {}}
         - {name: sockets, emptyDir: {}}
+        - {name: dind-tmp, emptyDir: {}}
         - name: state
           persistentVolumeClaim: {claimName: wolf-state}
         - name: docker-data
