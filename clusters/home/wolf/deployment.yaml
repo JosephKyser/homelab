@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wolf
+  namespace: wolf
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: wolf}
+  template:
+    metadata:
+      labels: {app: wolf}
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      containers:
+        - name: wolf
+          image: ghcr.io/games-on-whales/wolf:stable@sha256:1e90e85a0527ea399e239efc9a1331d7fd702045c8540ec8cf0c816fdf090aa8
+          securityContext:
+            privileged: true
+          env:
+            - {name: TZ, value: America/New_York}
+            - {name: WOLF_DOCKER_SOCKET, value: /run/dind/docker.sock}
+            - {name: HOST_APPS_STATE_FOLDER, value: /etc/wolf}
+            - {name: XDG_RUNTIME_DIR, value: /tmp/sockets}
+            - {name: NVIDIA_DRIVER_VOLUME_NAME, value: nvidia-driver-vol}
+            - {name: WOLF_RENDER_NODE, value: /dev/dri/renderD128}
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits:
+              nvidia.com/gpu: 1
+          volumeMounts:
+            - {name: dind-sock, mountPath: /run/dind}
+            - {name: state, mountPath: /etc/wolf}
+            - {name: sockets, mountPath: /tmp/sockets}
+            - {name: nvidia-driver, mountPath: /usr/nvidia}
+            - {name: dev, mountPath: /dev}
+            - {name: run-udev, mountPath: /run/udev}
+        - name: dind
+          image: docker:29.10.1-dind
+          command:
+            - dind
+            - dockerd
+            - --host=unix:///run/dind/docker.sock   # socket only, no TCP port on the LAN
+            - --ip-forward-no-drop                  # keep host FORWARD policy as-is
+          securityContext:
+            privileged: true
+          resources:
+            requests: {cpu: "4", memory: 12Gi}
+          volumeMounts:
+            - {name: dind-sock, mountPath: /run/dind}
+            - {name: docker-data, mountPath: /var/lib/docker}
+            - {name: state, mountPath: /etc/wolf}
+            - {name: sockets, mountPath: /tmp/sockets}
+            - {name: nvidia-driver, mountPath: /usr/nvidia}
+            - {name: dev, mountPath: /dev}
+            - {name: run-udev, mountPath: /run/udev}
+      volumes:
+        - {name: dind-sock, emptyDir: {}}
+        - {name: sockets, emptyDir: {}}
+        - name: state
+          persistentVolumeClaim: {claimName: wolf-state}
+        - name: docker-data
+          hostPath: {path: /var/lib/wolf-docker, type: DirectoryOrCreate}
+        - name: nvidia-driver
+          hostPath: {path: /var/lib/wolf-nvidia, type: DirectoryOrCreate}
+        - name: dev
+          hostPath: {path: /dev}
+        - name: run-udev
+          hostPath: {path: /run/udev}
