@@ -17,6 +17,10 @@ metadata:
   name: homelab-private
   namespace: flux-system
 spec:
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
   interval: 10m
   sourceRef:
     kind: GitRepository
