@@ -1,0 +1,53 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: falcosecurity
+  namespace: flux-system
+spec:
+  interval: 24h
+  url: https://falcosecurity.github.io/charts
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: falco
+  namespace: flux-system
+spec:
+  interval: 1h
+  targetNamespace: falco
+  releaseName: falco
+  chart:
+    spec:
+      chart: falco
+      version: "9.2.2"
+      sourceRef:
+        kind: HelmRepository
+        name: falcosecurity
+  values:
+    # Talos ships no kernel headers; modern eBPF is built into Falco.
+    driver:
+      kind: modern_ebpf
+      modernEbpf:
+        leastPrivileged: true
+    falco:
+      json_output: true
+      http_output:
+        enabled: true
+        url: http://falco-falcosidekick:2801/
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 512Mi}
+    falcosidekick:
+      enabled: true
+      replicaCount: 1
+      config:
+        # WEBHOOK_ADDRESS (ntfy topic URL) comes from the SOPS secret in
+        # homelab-private; the topic name acts as the password.
+        existingSecret: falcosidekick-ntfy
+        webhook:
+          minimumpriority: warning
+      webui:
+        enabled: true
+        replicaCount: 1
+        redis:
+          storageEnabled: false
