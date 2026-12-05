@@ -77,6 +77,9 @@ spec:
             - {name: dev, mountPath: /dev}
             - {name: shm, mountPath: /dev/shm}
             - {name: run-udev, mountPath: /run/udev}
+            # Game library, read-only. Wolf app containers bind-mount from these dind paths.
+            - {name: library, mountPath: /mnt/library/roms, subPath: roms, readOnly: true}
+            - {name: library, mountPath: /mnt/library/vault, subPath: vault, readOnly: true}
       volumes:
         - {name: dind-sock, emptyDir: {}}
         - {name: sockets, emptyDir: {}}
@@ -85,6 +88,8 @@ spec:
           emptyDir: {medium: Memory, sizeLimit: 4Gi}
         - name: state
           persistentVolumeClaim: {claimName: wolf-data}
+        - name: library
+          persistentVolumeClaim: {claimName: wolf-library, readOnly: true}
         - name: docker-data
           hostPath: {path: /var/lib/wolf-docker, type: DirectoryOrCreate}
         - name: nvidia-driver
