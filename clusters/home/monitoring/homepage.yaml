@@ -170,7 +170,11 @@ spec:
             - {name: next-cache, mountPath: /app/.next/cache}
             - {name: tmp, mountPath: /tmp}
           readinessProbe:
-            httpGet: {path: /api/healthcheck, port: http}
+            # Homepage rejects Host headers outside HOMEPAGE_ALLOWED_HOSTS, including the pod IP.
+            httpGet:
+              path: /api/healthcheck
+              port: http
+              httpHeaders: [{name: Host, value: "10.50.0.21:30300"}]
             periodSeconds: 10
           resources:
             requests: {cpu: 50m, memory: 128Mi}
