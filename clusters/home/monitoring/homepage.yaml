@@ -1,0 +1,194 @@
+# Homepage: always-on LAN dashboard for cluster stats, service health
+# and security alerts. Read-only: it only queries APIs.
+#
+#   browser ──► NodePort 30300 ──► homepage
+#                                    ├─► Kubernetes API + metrics-server
+#                                    ├─► Falco UI API (alert counts)
+#                                    ├─► Uptime Kuma status page
+#                                    └─► Prowlarr / Gamarr / ROMarr / Wolf
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: homepage
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homepage
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, pods, nodes]
+    verbs: [get, list]
+  - apiGroups: [metrics.k8s.io]
+    resources: [nodes, pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: homepage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homepage
+subjects:
+  - kind: ServiceAccount
+    name: homepage
+    namespace: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: homepage
+  namespace: monitoring
+data:
+  settings.yaml: |
+    title: Homelab
+    theme: dark
+    color: slate
+    headerStyle: clean
+    layout:
+      Security: {style: row, columns: 2}
+      Downloads: {style: row, columns: 3}
+      Gaming: {style: row, columns: 2}
+  kubernetes.yaml: |
+    mode: cluster
+    ingress: false
+    traefik: false
+    gateway: false
+  widgets.yaml: |
+    - kubernetes:
+        cluster: {show: true, cpu: true, memory: true, showLabel: true, label: cluster}
+        nodes: {show: true, cpu: true, memory: true, showLabel: true}
+    - datetime:
+        text_size: xl
+        format: {dateStyle: short, timeStyle: short, hour12: false}
+  services.yaml: |
+    - Security:
+        - Falco:
+            description: Alerts, last 24h
+            namespace: falco
+            app: falco
+            widget:
+              type: customapi
+              url: http://falco-falcosidekick-ui.falco:2802/api/v1/events/count/priority?since=24h
+              username: "{{HOMEPAGE_VAR_FALCO_USER}}"
+              password: "{{HOMEPAGE_VAR_FALCO_PASS}}"
+              refreshInterval: 60000
+              mappings:
+                - {field: results.Critical, label: Critical, format: number}
+                - {field: results.Error, label: Error, format: number}
+                - {field: results.Warning, label: Warning, format: number}
+                - {field: results.Notice, label: Notice, format: number}
+        - Uptime Kuma:
+            description: Service health
+            namespace: monitoring
+            app: uptime-kuma
+            podSelector: app=uptime-kuma
+            widget:
+              type: uptimekuma
+              url: http://uptime-kuma.monitoring:3001
+              slug: home
+    - Downloads:
+        - Prowlarr:
+            namespace: downloads
+            app: qbittorrent
+            podSelector: app=qbittorrent
+            siteMonitor: http://prowlarr.downloads:9696/ping
+            widget:
+              type: prowlarr
+              url: http://prowlarr.downloads:9696
+              key: "{{HOMEPAGE_VAR_PROWLARR_KEY}}"
+        - Gamarr:
+            siteMonitor: http://gamarr.downloads:5001/api/health
+        - ROMarr:
+            siteMonitor: http://romarr.downloads:6868/api/health
+    - Gaming:
+        - Wolf:
+            description: Moonlight host
+            namespace: wolf
+            app: wolf
+            podSelector: app=wolf
+            siteMonitor: http://10.50.0.21:47989/serverinfo
+  bookmarks.yaml: ""
+  docker.yaml: ""
+  proxmox.yaml: ""
+  custom.css: ""
+  custom.js: ""
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homepage
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: homepage}
+  template:
+    metadata:
+      labels: {app: homepage}
+      annotations:
+        # Restart on config change.
+        configmap/version: "1"
+    spec:
+      serviceAccountName: homepage
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: homepage
+          image: ghcr.io/gethomepage/homepage:v2.9.1@sha256:62d91aa40aaa6ce04facb0d378d683f0b1e1b55c5d529153ecf589d87e5fd35e
+          env:
+            # Any LAN node IP works with a NodePort; add mini PC IPs as they join.
+            - {name: HOMEPAGE_ALLOWED_HOSTS, value: "10.50.0.21:30300"}
+          envFrom:
+            # HOMEPAGE_VAR_* API credentials, SOPS secret in homelab-private.
+            - secretRef: {name: homepage}
+          ports:
+            - {name: http, containerPort: 3000}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          # Homepage writes logs and copies missing skeleton files into
+          # /app/config, so config files are layered on a writable emptyDir.
+          volumeMounts:
+            - {name: config-dir, mountPath: /app/config}
+            - {name: config, mountPath: /app/config/settings.yaml, subPath: settings.yaml}
+            - {name: config, mountPath: /app/config/kubernetes.yaml, subPath: kubernetes.yaml}
+            - {name: config, mountPath: /app/config/widgets.yaml, subPath: widgets.yaml}
+            - {name: config, mountPath: /app/config/services.yaml, subPath: services.yaml}
+            - {name: config, mountPath: /app/config/bookmarks.yaml, subPath: bookmarks.yaml}
+            - {name: config, mountPath: /app/config/docker.yaml, subPath: docker.yaml}
+            - {name: config, mountPath: /app/config/proxmox.yaml, subPath: proxmox.yaml}
+            - {name: config, mountPath: /app/config/custom.css, subPath: custom.css}
+            - {name: config, mountPath: /app/config/custom.js, subPath: custom.js}
+            - {name: next-cache, mountPath: /app/.next/cache}
+            - {name: tmp, mountPath: /tmp}
+          readinessProbe:
+            httpGet: {path: /api/healthcheck, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: config
+          configMap: {name: homepage}
+        - {name: config-dir, emptyDir: {}}
+        - {name: next-cache, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homepage
+  namespace: monitoring
+spec:
+  type: NodePort
+  selector: {app: homepage}
+  ports:
+    - {name: http, port: 3000, targetPort: http, nodePort: 30300}

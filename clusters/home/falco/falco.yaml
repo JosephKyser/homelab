@@ -61,5 +61,8 @@ spec:
       webui:
         enabled: true
         replicaCount: 1
+        # FALCOSIDEKICK_UI_USER (user:password) from homelab-private, replacing
+        # the chart default admin:admin.
+        existingSecret: falcosidekick-ui-auth
         redis:
           storageEnabled: false
