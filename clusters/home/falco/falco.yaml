@@ -34,6 +34,18 @@ spec:
       http_output:
         enabled: true
         url: http://falco-falcosidekick:2801/
+    # Known-good binaries that are not in their image:
+    # - multus writes its CNI shim into host /opt/cni/bin at startup
+    # - FlareSolverr's undetected-chromedriver patches /app/chromedriver
+    customRules:
+      homelab-exceptions.yaml: |-
+        - rule: Drop and execute new binary in container
+          condition: >
+            and not proc.exe startswith /opt/cni/bin/
+            and not (container.image.repository = ghcr.io/flaresolverr/flaresolverr
+                     and proc.exe = /app/chromedriver)
+          override:
+            condition: append
     resources:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {memory: 512Mi}
