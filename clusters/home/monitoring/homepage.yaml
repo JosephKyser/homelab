@@ -49,6 +49,7 @@ data:
     color: slate
     headerStyle: clean
     layout:
+      Falco: {style: row, columns: 5}
       Security: {style: row, columns: 2}
       Downloads: {style: row, columns: 3}
       Gaming: {style: row, columns: 2}
@@ -65,22 +66,69 @@ data:
         text_size: xl
         format: {dateStyle: short, timeStyle: short, hour12: false}
   services.yaml: |
-    - Security:
-        - Falco:
-            description: Alerts, last 24h
-            namespace: falco
-            app: falco
+    # One tile per priority; click opens the Falco UI filtered to it.
+    - Falco:
+        - Falco Critical:
+            href: http://10.50.0.21:30282/events?since=24h&priority=critical
             widget:
               type: customapi
-              url: http://falco-falcosidekick-ui.falco:2802/api/v1/events/count/priority?since=24h
+              url: http://falco-falcosidekick-ui.falco:2802/api/v1/events/count/rule?since=24h&priority=critical
               username: "{{HOMEPAGE_VAR_FALCO_USER}}"
               password: "{{HOMEPAGE_VAR_FALCO_PASS}}"
               refreshInterval: 60000
               mappings:
-                - {field: results.Critical, label: Critical, format: number}
-                - {field: results.Error, label: Error, format: number}
-                - {field: results.Warning, label: Warning, format: number}
-                - {field: results.Notice, label: Notice, format: number}
+                - {field: statistics.all, label: Alerts 24h, format: number}
+                - {field: statistics.distincts, label: Types, format: number}
+        - Falco Error:
+            href: http://10.50.0.21:30282/events?since=24h&priority=error
+            widget:
+              type: customapi
+              url: http://falco-falcosidekick-ui.falco:2802/api/v1/events/count/rule?since=24h&priority=error
+              username: "{{HOMEPAGE_VAR_FALCO_USER}}"
+              password: "{{HOMEPAGE_VAR_FALCO_PASS}}"
+              refreshInterval: 60000
+              mappings:
+                - {field: statistics.all, label: Alerts 24h, format: number}
+                - {field: statistics.distincts, label: Types, format: number}
+        - Falco Warning:
+            href: http://10.50.0.21:30282/events?since=24h&priority=warning
+            widget:
+              type: customapi
+              url: http://falco-falcosidekick-ui.falco:2802/api/v1/events/count/rule?since=24h&priority=warning
+              username: "{{HOMEPAGE_VAR_FALCO_USER}}"
+              password: "{{HOMEPAGE_VAR_FALCO_PASS}}"
+              refreshInterval: 60000
+              mappings:
+                - {field: statistics.all, label: Alerts 24h, format: number}
+                - {field: statistics.distincts, label: Types, format: number}
+        - Falco Notice:
+            href: http://10.50.0.21:30282/events?since=24h&priority=notice
+            widget:
+              type: customapi
+              url: http://falco-falcosidekick-ui.falco:2802/api/v1/events/count/rule?since=24h&priority=notice
+              username: "{{HOMEPAGE_VAR_FALCO_USER}}"
+              password: "{{HOMEPAGE_VAR_FALCO_PASS}}"
+              refreshInterval: 60000
+              mappings:
+                - {field: statistics.all, label: Alerts 24h, format: number}
+                - {field: statistics.distincts, label: Types, format: number}
+        - Latest alerts:
+            href: http://10.50.0.21:30282/events?since=24h
+            namespace: falco
+            app: falco
+            widget:
+              type: customapi
+              url: http://falco-falcosidekick-ui.falco:2802/api/v1/events/search?since=24h&limit=6
+              username: "{{HOMEPAGE_VAR_FALCO_USER}}"
+              password: "{{HOMEPAGE_VAR_FALCO_PASS}}"
+              refreshInterval: 60000
+              display: dynamic-list
+              mappings:
+                items: results
+                name: rule
+                label: priority
+                target: http://10.50.0.21:30282/events?since=24h&rule={rule}
+    - Security:
         - Uptime Kuma:
             description: Service health
             namespace: monitoring
@@ -131,7 +179,7 @@ spec:
       labels: {app: homepage}
       annotations:
         # Restart on config change.
-        configmap/version: "1"
+        configmap/version: "2"
     spec:
       serviceAccountName: homepage
       securityContext:

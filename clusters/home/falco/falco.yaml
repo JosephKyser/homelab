@@ -46,6 +46,11 @@ spec:
                      and proc.exe = /app/chromedriver)
           override:
             condition: append
+        # Homepage reads pods and metrics from the API by design.
+        - rule: Contact K8S API Server From Container
+          condition: and not container.image.repository = ghcr.io/gethomepage/homepage
+          override:
+            condition: append
     resources:
       requests: {cpu: 100m, memory: 256Mi}
       limits: {memory: 512Mi}
@@ -64,5 +69,9 @@ spec:
         # FALCOSIDEKICK_UI_USER (user:password) from homelab-private, replacing
         # the chart default admin:admin.
         existingSecret: falcosidekick-ui-auth
+        # LAN access for Homepage links; login required.
+        service:
+          type: NodePort
+          nodePort: 30282
         redis:
           storageEnabled: false
