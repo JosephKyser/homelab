@@ -1,0 +1,237 @@
+# Tabbed Falco alert table, embedded in Homepage as an iframe.
+#
+#   browser ──► NodePort 30283 ──► nginx ──► index.html (tabs + table)
+#                                    └─ /api/v1/events/{count/*,search}
+#                                       GET only, adds the Falco UI login
+#                                       ──► falco-falcosidekick-ui:2802
+#
+# The browser never sees the Falco UI password; the proxy exposes read-only
+# alert queries to the LAN, the same data Homepage shows.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: falco-table
+  namespace: monitoring
+data:
+  default.conf.template: |
+    server {
+      listen 8080;
+      root /usr/share/nginx/html;
+
+      location = / {
+        try_files /index.html =404;
+      }
+
+      location ~ ^/api/v1/events/(count/rule|count/priority|search)$ {
+        limit_except GET { deny all; }
+        proxy_set_header Authorization "Basic ${FALCO_UI_BASIC}";
+        proxy_pass http://falco-falcosidekick-ui.falco.svc.cluster.local:2802;
+      }
+
+      location / {
+        return 404;
+      }
+    }
+  index.html: |
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+    <meta charset="utf-8">
+    <title>Falco alerts</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; font: 13px system-ui, sans-serif; color: #e2e8f0; background: transparent; }
+      .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+      .tab { flex: 1; padding: 6px 4px; border: 0; border-radius: 4px; cursor: pointer;
+             background: rgba(148,163,184,.12); color: #cbd5e1; font: inherit; }
+      .tab.active { background: rgba(148,163,184,.35); color: #fff; font-weight: 600; }
+      .tab .n { margin-left: 4px; opacity: .8; }
+      .tab.critical.has { box-shadow: inset 0 -2px #ef4444; }
+      .tab.error.has { box-shadow: inset 0 -2px #f97316; }
+      .tab.warning.has { box-shadow: inset 0 -2px #eab308; }
+      table { width: 100%; border-collapse: collapse; }
+      td { padding: 5px 6px; border-top: 1px solid rgba(148,163,184,.15); }
+      td.num { text-align: right; font-weight: 600; white-space: nowrap; }
+      td.dim { opacity: .7; white-space: nowrap; }
+      tr { cursor: pointer; }
+      tr:hover td { background: rgba(148,163,184,.1); }
+      .empty { padding: 10px 6px; opacity: .6; }
+    </style>
+    </head>
+    <body>
+    <div class="tabs" id="tabs"></div>
+    <table><tbody id="rows"></tbody></table>
+    <script>
+    // Tabs: one per priority (rule types with counts) plus the latest events.
+    const PRIORITIES = ["Critical", "Error", "Warning", "Notice"];
+    const TABS = [...PRIORITIES, "Latest"];
+    const SINCE = "24h";
+    const REFRESH_MS = 60000;
+    const LATEST_LIMIT = 12;
+    // Falco UI on the same host, for drill-down links.
+    const FALCO_UI = `${location.protocol}//${location.hostname}:30282/events`;
+
+    let current = "Critical";
+
+    async function getJson(path) {
+      const res = await fetch(path);
+      if (!res.ok) {
+        throw new Error(res.status);
+      }
+      return res.json();
+    }
+
+    function openUi(params) {
+      const q = new URLSearchParams({ since: SINCE, ...params });
+      window.open(`${FALCO_UI}?${q}`, "_blank", "noopener");
+    }
+
+    function row(cells, onClick) {
+      const tr = document.createElement("tr");
+      for (const [text, cls] of cells) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (cls) {
+          td.className = cls;
+        }
+        tr.appendChild(td);
+      }
+      tr.onclick = onClick;
+      return tr;
+    }
+
+    // Tab badges: alert count per priority.
+    async function renderTabs() {
+      const counts = (await getJson(`/api/v1/events/count/priority?since=${SINCE}`)).results || {};
+      const tabs = document.getElementById("tabs");
+      tabs.replaceChildren();
+
+      for (const name of TABS) {
+        const b = document.createElement("button");
+        const n = counts[name] || 0;
+        b.className = `tab ${name.toLowerCase()}` + (n ? " has" : "") + (name === current ? " active" : "");
+        b.textContent = name;
+
+        if (name !== "Latest") {
+          const s = document.createElement("span");
+          s.className = "n";
+          s.textContent = n;
+          b.appendChild(s);
+        }
+
+        b.onclick = () => {
+          current = name;
+          refresh();
+        };
+        tabs.appendChild(b);
+      }
+    }
+
+    // Table body: rule types for a priority, or the latest events.
+    async function renderRows() {
+      const body = document.getElementById("rows");
+      const rows = [];
+
+      if (current === "Latest") {
+        const events = (await getJson(`/api/v1/events/search?since=${SINCE}&limit=${LATEST_LIMIT}`)).results || [];
+        for (const e of events) {
+          const t = new Date(e.time).toLocaleTimeString([], { hour12: false });
+          rows.push(row([[t, "dim"], [e.rule], [e.priority, "num"]],
+                        () => openUi({ rule: e.rule, priority: e.priority.toLowerCase() })));
+        }
+      } else {
+        const p = current.toLowerCase();
+        const counts = (await getJson(`/api/v1/events/count/rule?since=${SINCE}&priority=${p}`)).results || {};
+        const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+        for (const [rule, n] of sorted) {
+          rows.push(row([[rule], [n, "num"]], () => openUi({ rule, priority: p })));
+        }
+      }
+
+      if (rows.length === 0) {
+        const td = document.createElement("td");
+        td.className = "empty";
+        td.textContent = `No ${current === "Latest" ? "" : current.toLowerCase() + " "}alerts in the last ${SINCE}`;
+        const tr = document.createElement("tr");
+        tr.appendChild(td);
+        rows.push(tr);
+      }
+      body.replaceChildren(...rows);
+    }
+
+    async function refresh() {
+      try {
+        await renderTabs();
+        await renderRows();
+      } catch (err) {
+        document.getElementById("rows").innerHTML = `<tr><td class="empty">Falco API unreachable (${err.message})</td></tr>`;
+      }
+    }
+
+    refresh();
+    setInterval(refresh, REFRESH_MS);
+    </script>
+    </body>
+    </html>
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: falco-table
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: falco-table}
+  template:
+    metadata:
+      labels: {app: falco-table}
+      annotations:
+        # Restart on config change.
+        configmap/version: "1"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          envFrom:
+            # FALCO_UI_BASIC: base64 user:password, SOPS secret in homelab-private.
+            - secretRef: {name: falco-table}
+          ports:
+            - {name: http, containerPort: 8080}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          # The image renders /etc/nginx/templates into conf.d at start.
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/templates/default.conf.template, subPath: default.conf.template}
+            - {name: config, mountPath: /usr/share/nginx/html/index.html, subPath: index.html}
+            - {name: confd, mountPath: /etc/nginx/conf.d}
+            - {name: tmp, mountPath: /tmp}
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      volumes:
+        - name: config
+          configMap: {name: falco-table}
+        - {name: confd, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: falco-table
+  namespace: monitoring
+spec:
+  type: NodePort
+  selector: {app: falco-table}
+  ports:
+    - {name: http, port: 8080, targetPort: http, nodePort: 30283}
